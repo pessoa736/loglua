@@ -1,185 +1,89 @@
 # LogLua
 
-A modular and minimalist logging system for Lua: collect messages in memory, organize by sections/categories, automatically group consecutive messages, monitor in real-time with live mode, display in console and save to files with timestamped headers.
+> **Status: frozen, may be rewritten.** It works and it's on LuaRocks, but I'm not developing it further and I'm not using it in new projects. If I come back to it, I'll rewrite it from scratch.
 
-## Features
+A logging library for Lua: messages are collected in memory, organized by sections, grouped when consecutive, and printed (`show`), saved to a file (`save`) or streamed (`live`).
 
-- **Simple logging** - Add messages with multiple values
-- **Section system** - Organize logs by categories
-- **Auto grouping** - Consecutive messages from same section are grouped `[1-3][section]`
-- **Live Mode** - Monitor logs in real-time
-- **Filters** - Display/save only specific sections
-- **Debug mode** - Conditional debug messages
-- **Error tracking** - Automatic error counter
-- **File saving** - Append with timestamps
-- **ANSI colors** - Errors in red, debug in yellow
-- **Modular architecture** - Well organized code
-- **Type definitions** - Full LuaLS (lua-language-server) support with autocomplete
+## Why it's frozen
 
-## Installation
+Honestly: LogLua was a solution looking for a problem. I wanted to build *a system*, didn't know which, and picked a logging system without first understanding why I'd use one or what need it would fill. Most of it was also **vibe-coded** with AI. It works, but I don't like how it's built inside, and its features (sections, grouping, live mode) grew without a concrete use case shaping them.
+
+## Do you need it? Probably not
+
+For scripts, tests, small tools and games, Lua's `print` is enough. A logging library starts to pay off in long-running processes such as servers, and even there the useful parts are small:
+
+- **levels with a filter**, so debug messages can stay in the code and be turned off;
+- **stderr for diagnostics**, so they don't mix with the program's real output;
+- **a timestamp**.
+
+Writing to stdout/stderr is also what containers expect (Docker keeps it as `docker logs`), so saving to files yourself is often unnecessary. All of that fits in a few lines:
+
+```lua
+-- log.lua: levels + filter + stderr
+local levels = { debug = 1, info = 2, warn = 3, error = 4 }
+local min = levels[os.getenv("LOG_LEVEL") or "info"] or 2
+
+local log = {}
+for name, lvl in pairs(levels) do
+  log[name] = function(fmt, ...)
+    if lvl < min then return end
+    local out = lvl >= 3 and io.stderr or io.stdout
+    out:write(os.date("%H:%M:%S "), name:upper(), " ", fmt:format(...), "\n")
+  end
+end
+return log
+```
+
+If a rewrite happens, it will start from a real need like this, not from a feature list.
+
+## Using the current version
 
 ```bash
 luarocks install loglua
 ```
 
-
-## Quick Start
-
-What makes LogLua special is its **stateful grouping**, **section routing**, and lightweight approach. Here is how it shines in practice:
-
 ```lua
 local log = require("loglua")
 
--- 1. Auto-grouping: Consecutive messages implicitly group together
 log("App started", "v2.0")
 log("Loading configurations...")
 
--- 2. Sections: Tag messages or create dedicated loggers
-log.add(log.section("network"), "Connected to database")
-
 local dbLog = log.inSection("database")
 dbLog("Query executed successfully")
-dbLog("Rows returned:", 42)
 
--- 3. Conditional Debugging: Zero cost when inactive
-log.activateDebugMode()
-log.debug("Loaded 42 rows from cache")
-
--- 4. Error Tracking: Built-in error counter and formatting
 log.error("Failed to fetch user data")
 
--- 5. Execution: Show accumulated logs with stats, or monitor in real-time
-log.show() 
--- log.live() -- Uncomment to enable real-time printing!
+log.show()   -- nothing is printed until here (unless log.live() is on)
 ```
 
-Example output, showing the automatic indexing `[1-2]`, sections `[database]`, counters, and the summary footer:
-
 ```text
--=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
---  Tue Nov 25 14:30:00 2025  --
--=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=
-
 [1-2][general]
  App started v2.0
  Loading configurations...
 
-[3][network]
- Connected to database
-
-[4-5][database]
+[3][database]
  Query executed successfully
- Rows returned: 42
 
-[6][general]__
- Loaded 42 rows from cache
-
-[7][general]
+[4][general]
 ////--error: Failed to fetch user data
 
-Total prints:  7
-Total errors:  1
-Sections:  general, network, database
+Total prints: 	4
+Total erros: 	1
+Seções: 	database, general
 ```
 
-## Flow & Grouping Logic
+More in [`docs/`](docs/): [API](docs/api.md), [sections](docs/sections.md), [live mode](docs/live_mode.md), [formatting](docs/formatting.md), [examples](docs/examples.md). Type definitions for lua-language-server are in [`library/`](library/), tests (busted) in [`spec/`](spec/).
 
-LogLua handles consecutive identical sections seamlessly, making your logs less noisy. If `live()` is active, it detects these repetitions dynamically during printing.
+## Known issues
 
-```mermaid
-flowchart LR
-    A(["log()"]) --> D{Same Section?}
-    M(["log()"]) -->|Consecutive| D
-    
-    D -->|Yes| C[Merge to previous group]
-    D -->|No| E[Start new group block]
-    
-    C -.-> F("[1-2][network]<br>Connected<br>User Auth OK")
-    E -.-> G("[3][db]<br>Query Failed")
-```
+Checked by running version 1.6:
 
-## Documentation
-
-For detailed information about LogLua's features and API, please refer to the documentation:
-
-- [Complete API Reference](docs/api.md)
-- [Section System](docs/sections.md)
-- [Live Mode](docs/live_mode.md)
-- [Formatting, Colors & Grouping](docs/formatting.md)
-- [Advanced Examples](docs/examples.md)
-
-## Project Structure
-
-```text
-loglua/
-├── init.lua           # Main module (public API)
-├── config.lua         # Configuration and state (messages, debug, counters)
-├── formatter.lua      # Message and header formatting
-├── file_handler.lua   # File operations (I/O)
-├── help.lua           # Built-in help system
-├── constants/
-│   ├── ANSIColors.lua # ANSI color constants
-│   └── helper/        # Help page contents by language
-│       └── en/
-└── utils/
-    └── formatIndex.lua # Index formatting utility
-
-library/               # Type definitions (LuaLS / lua-language-server)
-├── loglua.lua         # Public API definitions (logluaLib)
-├── config.lua         # Config module definitions (loglua.configLib)
-├── formatter.lua      # Formatter module definitions
-└── help.lua           # Help module definitions
-
-spec/
-└── loglua_spec.lua    # Automated tests (busted)
-
-rockspecs/             # Rockspecs for LuaRocks publishing
-```
-
-### Architecture
-
-LogLua uses a modular structure to separate formatting, state, and file operations.
-
-```mermaid
-flowchart TD
-    UserCode([User Script]) -->|"log(), log.error()"| API[init.lua<br>Public API]
-    
-    subgraph Core
-        API --> State[(config.lua<br>Memory & State)]
-        API --> Formatter[formatter.lua<br>Text & Grouping]
-        API --> IO[file_handler.lua<br>File I/O]
-    end
-
-    State -.->|Read State| Formatter
-    Formatter -->|Format| Output{Output Type}
-    
-    Output -->|"log.show()"| Console[\Terminal/]
-    Output -->|"log.save()"| IO
-    IO --> LogFile[\.log File/]
-    
-    API -.->|"log.live()"| Console
-```
-
-- **`init.lua`**: Public API, integrates all modules
-- **`config.lua`**: Manages internal state (messages, sections, counters)
-- **`formatter.lua`**: Text formatting (headers, messages, separators)
-- **`file_handler.lua`**: File I/O operations
-- **`help.lua`**: Built-in documentation accessible via `log.help()`
-- **`library/`**: Type definitions for LuaLS autocomplete and type-checking
-
-## Notes
-
-- Messages stay in memory until cleared with `clear()`
-- Calling `save` repeatedly appends to file (with new timestamp)
-- Debug messages are silently ignored if `debugMode` is inactive (no performance cost)
-- Sections are automatically registered when adding messages
-- Type definitions in `library/` provide full autocomplete in LuaLS-compatible editors
-
-## Compatibility
-
-- Lua >= 5.4
-- LuaRocks for distribution
+- **Messages accumulate in memory until `log.clear()`.** 100,000 messages took about 17 MB. In a long-running server this grows forever unless you clear it.
+- **Output is deferred:** `log()` stores, `show()`/`save()` print. Without `live()`, a crash before `show()` loses the log.
+- **The `show()` header prints `title`** instead of the date by default, and the summary mixes Portuguese and English (`Total erros`, `Seções`).
+- **Debug calls are not free when disabled:** the message is dropped, but its arguments are still evaluated.
+- Errors go to stdout like everything else, not stderr.
 
 ## License
 
-MIT — see `LICENSE`.
+MIT. See [LICENSE](LICENSE).
